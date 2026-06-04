@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Schema Rollover and Audit Tool</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  /* Backgrounds */
+  --bg:        #f4f6f8;   /* page: light cool grey */
+  --bg2:       #ffffff;   /* card / panel */
+  --bg3:       #eef1f4;   /* table row alt / input bg */
+  --bg4:       #e4e9ef;   /* thead / hover */
+
+  /* Borders */
+  --border:    #d0d7df;
+  --border2:   #b0bbc8;
+
+  /* Text */
+  --text:      #1a2535;   /* near-black navy */
+  --text2:     #3d5166;   /* medium navy */
+  --text3:     #6b8099;   /* muted */
+
+  /* Primary accent: teal-green */
+  --lime:      #1a7f5a;
+  --lime-mid:  #2a9e72;
+  --lime-light:#e6f5ef;
+
+  /* Secondary: sky blue */
+  --teal:      #0e6da8;
+  --teal-light:#e5f2fb;
+
+  /* Warning: amber */
+  --gold:      #8a5c00;
+  --gold-light:#fff8e1;
+
+  /* Error: rose */
+  --red:       #b71c1c;
+  --red-light: #fdecea;
+
+  /* Purple */
+  --orchid:    #5b2d8e;
+  --orchid-light:#f0eaff;
+
+  /* Sky */
+  --sky:       #1565c0;
+  --sky-light: #e3f0fd;
+
+  --mono:'IBM Plex Mono',monospace;
+  --sans:'IBM Plex Sans',sans-serif;
+}
+
+body{font-family:var(--sans);background:var(--bg);color:var(--text);min-height:100vh}
+
+/* ── Header ── */
+header{
+  background:linear-gradient(135deg,#1a2f45 0%,#1e3d5c 100%);
+  border-bottom:3px solid var(--lime-mid);
+  padding:1rem 2rem;
+  display:flex;align-items:center;gap:14px;
+  box-shadow:0 2px 12px rgba(0,0,0,.18);
+}
+.logo-mark{
+  width:40px;height:40px;
+  background:linear-gradient(135deg,var(--lime-mid),var(--teal));
+  border-radius:10px;
+  display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-weight:700;font-size:11px;color:#fff;
+  flex-shrink:0;box-shadow:0 2px 8px rgba(0,0,0,.25);
+}
+.header-text h1{font-size:16px;font-weight:700;color:#fff;letter-spacing:.03em}
+.header-text p{font-size:11px;color:#94b4cc;margin-top:2px;font-family:var(--mono)}
+
+.main{max-width:1060px;margin:0 auto;padding:1.75rem 1.5rem}
+
+/* ── Drop zone ── */
+.drop-zone{
+  border:2px dashed var(--border2);border-radius:12px;padding:2.5rem 2rem;
+  text-align:center;cursor:pointer;
+  transition:border-color .15s,background .15s,box-shadow .15s;
+  background:var(--bg2);position:relative;
+}
+.drop-zone:hover,.drop-zone.dragover{
+  border-color:var(--lime-mid);background:var(--lime-light);
+  box-shadow:0 0 0 4px rgba(42,158,114,.12);
+}
+.drop-zone input[type="file"]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.drop-icon{font-size:38px;margin-bottom:10px;display:block}
+.drop-zone h2{font-size:16px;font-weight:600;color:var(--text);margin-bottom:5px}
+.drop-zone p{font-size:12px;color:var(--text3);font-family:var(--mono)}
+
+/* ── Config row ── */
+.config-row{display:flex;gap:1rem;align-items:flex-end;margin-top:1.25rem;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:5px}
+.field label{font-size:10px;font-weight:700;color:var(--text2);font-family:var(--mono);text-transform:uppercase;letter-spacing:.09em}
+.field input{
+  background:var(--bg2);border:1.5px solid var(--border2);border-radius:7px;
+  padding:8px 12px;color:var(--text);font-family:var(--mono);font-size:14px;
+  width:105px;outline:none;transition:border-color .15s,box-shadow .15s;
+}
+.field input:focus{border-color:var(--lime-mid);box-shadow:0 0 0 3px rgba(42,158,114,.15)}
+
+/* ── Buttons ── */
+.btn{padding:9px 20px;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer;border:none;
+     transition:all .15s;font-family:var(--sans);letter-spacing:.02em}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:linear-gradient(135deg,#1a7f5a,#2a9e72);color:#fff;box-shadow:0 2px 6px rgba(26,127,90,.35)}
+.btn-primary:hover{box-shadow:0 4px 14px rgba(26,127,90,.45)}
+.btn-primary:disabled{opacity:.35;cursor:not-allowed;transform:none;box-shadow:none}
+.btn-success{background:var(--bg2);color:var(--lime);border:1.5px solid var(--border2)}
+.btn-success:hover{border-color:var(--lime-mid);background:var(--lime-light);box-shadow:0 2px 8px rgba(26,127,90,.15)}
+.btn-excel{background:var(--bg2);color:var(--sky);border:1.5px solid var(--border2)}
+.btn-excel:hover{border-color:var(--teal);background:var(--teal-light);box-shadow:0 2px 8px rgba(14,109,168,.15)}
+.btn-ghost{background:transparent;color:var(--text3);border:1.5px solid var(--border)}
+.btn-ghost:hover{border-color:var(--border2);color:var(--text2)}
+
+/* ── Status ── */
+.status-bar{margin-top:1.25rem;background:var(--bg2);border:1.5px solid var(--border);
+            border-radius:8px;padding:10px 14px;font-family:var(--mono);font-size:12px;
+            color:var(--text2);display:none;gap:10px;align-items:center;
+            box-shadow:0 1px 4px rgba(0,0,0,.06)}
+.status-bar.visible{display:flex}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--teal);flex-shrink:0;animation:pulse 1.4s infinite}
+.status-dot.done{background:var(--lime-mid);animation:none}
+.status-dot.error{background:var(--red);animation:none}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* ── Progress ── */
+#progressWrap{display:none;margin-top:1rem}
+#progressWrap>div:first-child{display:flex;justify-content:space-between;margin-bottom:5px}
+#progressLabel{font-family:var(--mono);font-size:12px;color:var(--text2)}
+#progressPct{font-family:var(--mono);font-size:12px;color:var(--lime);font-weight:700}
+#progressBar-track{background:var(--bg4);border-radius:20px;height:7px;overflow:hidden}
+#progressBar{height:100%;background:linear-gradient(90deg,var(--lime),var(--lime-mid));border-radius:20px;width:0%;transition:width .12s}
+
+/* ── Section heads ── */
+.section-head{display:flex;align-items:center;gap:8px;margin:2rem 0 .9rem;padding-bottom:9px;border-bottom:2px solid var(--border)}
+.section-head h2{font-size:12px;font-weight:700;color:var(--text2);font-family:var(--mono);text-transform:uppercase;letter-spacing:.1em}
+
+/* ── Badges ── */
+.badge{padding:2px 9px;border-radius:20px;font-size:11px;font-family:var(--mono);font-weight:600}
+.badge-blue{background:var(--teal-light);color:var(--sky);border:1px solid #1565c033}
+.badge-amber{background:var(--gold-light);color:var(--gold);border:1px solid #8a5c0033}
+.badge-green{background:var(--lime-light);color:var(--lime);border:1px solid #1a7f5a33}
+.badge-purple{background:var(--orchid-light);color:var(--orchid);border:1px solid #5b2d8e33}
+
+/* ── Stat cards ── */
+.summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:1.5rem}
+.stat-card{background:var(--bg2);border:1.5px solid var(--border);border-radius:10px;padding:15px 17px;
+           transition:border-color .15s,box-shadow .15s}
+.stat-card:hover{border-color:var(--border2);box-shadow:0 3px 10px rgba(0,0,0,.07)}
+.stat-card .label{font-size:10px;color:var(--text3);font-family:var(--mono);text-transform:uppercase;letter-spacing:.09em;margin-bottom:7px}
+.stat-card .value{font-size:28px;font-weight:700;font-family:var(--mono)}
+.val-blue{color:var(--teal)}.val-green{color:var(--lime)}.val-amber{color:var(--gold)}.val-purple{color:var(--orchid)}
+
+/* ── Tables ── */
+.file-table-wrap{background:var(--bg2);border:1.5px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:1.5rem;
+                 box-shadow:0 1px 4px rgba(0,0,0,.05)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:var(--bg4);padding:9px 14px;text-align:left;font-family:var(--mono);font-size:10px;
+   color:var(--text2);text-transform:uppercase;letter-spacing:.08em;font-weight:700;border-bottom:1.5px solid var(--border)}
+td{padding:8px 14px;border-bottom:1px solid var(--border);color:var(--text2);font-family:var(--mono);font-size:12px;vertical-align:top}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--bg3)}
+td.filename{color:var(--text);font-weight:600}
+td.skipped{color:var(--text3);font-style:italic}
+
+/* ── cRecord table ── */
+.cr-table-wrap{background:var(--bg2);border:1.5px solid var(--border);border-radius:10px;overflow:auto;
+               margin-bottom:1.5rem;max-height:500px;box-shadow:0 1px 4px rgba(0,0,0,.05)}
+.cr-table-wrap table{min-width:900px}
+.yr-pill{display:inline-block;padding:2px 9px;border-radius:4px;font-size:11px;font-family:var(--mono);font-weight:600}
+
+/* ── TaxYr cards ── */
+.taxyr-card{background:var(--bg2);border:1.5px solid #d4a017;border-left:4px solid var(--gold);
+            border-radius:10px;margin-bottom:10px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.05)}
+.taxyr-head{padding:10px 14px;display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
+.taxyr-head:hover{background:var(--gold-light)}
+.taxyr-fname{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--gold);flex:1}
+.taxyr-count{font-size:11px;font-family:var(--mono);background:var(--gold-light);border:1px solid #d4a01766;color:var(--gold);padding:2px 8px;border-radius:20px}
+.chevron{font-size:11px;color:var(--text3);transition:transform .15s}
+.chevron.open{transform:rotate(90deg)}
+.taxyr-body{display:none;padding:0 14px 12px}
+.taxyr-body.open{display:block}
+.taxyr-item{background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:8px 10px;
+            margin-top:8px;font-family:var(--mono);font-size:11.5px;color:var(--text2);
+            white-space:pre-wrap;word-break:break-all;line-height:1.5}
+.taxyr-item .hl{color:var(--gold);font-weight:700;background:#fff8e1;border-radius:2px;padding:0 2px}
+.taxyr-item .hl2{color:var(--red);font-weight:700;background:#fdecea;border-radius:2px;padding:0 2px}
+
+/* ── Custom search ── */
+.search-tag{display:inline-flex;align-items:center;gap:8px;background:var(--teal-light);
+            border:1.5px solid #1565c033;border-radius:6px;padding:5px 10px;
+            font-family:var(--mono);font-size:12px;color:var(--sky)}
+.search-tag button{background:none;border:none;cursor:pointer;color:var(--sky);font-size:14px;line-height:1;padding:0;opacity:.7}
+.search-tag button:hover{opacity:1}
+.custom-result-block{background:var(--bg2);border:1.5px solid var(--border);border-left:4px solid var(--teal);
+                     border-radius:10px;margin-bottom:10px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.05)}
+.custom-result-head{padding:10px 14px;display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
+.custom-result-head:hover{background:var(--teal-light)}
+.custom-result-term{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--teal);flex:1;word-break:break-all}
+.custom-result-count{font-size:11px;font-family:var(--mono);background:var(--teal-light);
+                     border:1px solid #0e6da833;color:var(--teal);padding:2px 8px;border-radius:20px;white-space:nowrap}
+.custom-result-body{display:none;padding:0 14px 12px}
+.custom-result-body.open{display:block}
+.custom-result-table{width:100%;border-collapse:collapse;margin-top:8px}
+.custom-result-table th{background:var(--bg4);padding:7px 12px;text-align:left;font-family:var(--mono);
+  font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.07em;font-weight:700;border-bottom:1px solid var(--border)}
+.custom-result-table td{padding:7px 12px;border-bottom:1px solid var(--border);font-family:var(--mono);
+  font-size:11.5px;color:var(--text2);vertical-align:top;word-break:break-all;line-height:1.5}
+.custom-result-table tr:last-child td{border-bottom:none}
+.custom-result-table tr:hover td{background:var(--bg3)}
+.hl-match{background:#cce5ff;color:#003d82;font-weight:700;border-radius:2px;padding:0 2px}
+
+/* ── Actions / Downloads ── */
+.action-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#results{display:none}
+#results.visible{display:block}
+
+/* ── All-clear ── */
+.all-clear{display:flex;align-items:center;gap:12px;padding:13px 17px;
+           background:var(--lime-light);border:1.5px solid #1a7f5a33;border-radius:8px;
+           color:var(--lime);font-size:13px;font-family:var(--mono)}
+
+/* ── Info note ── */
+.info-note{background:var(--bg2);border:1.5px solid var(--border);border-left:4px solid var(--teal);
+           border-radius:6px;padding:10px 14px;font-size:12px;color:var(--text2);
+           font-family:var(--mono);margin-bottom:1rem;line-height:1.6}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-mark">XSD</div>
+  <div class="header-text">
+    <h1>Schema Rollover and Audit Tool</h1>
+    <p>IRS XSD &middot; Rollover, TaxYr &amp; cRecord Audit, Custom Attribute Search</p>
+  </div>
+</header>
+<div class="main">
+
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="folderInput" webkitdirectory multiple/>
+    <span class="drop-icon">&#128194;</span>
+    <h2>Drop your XSD folder here</h2>
+    <p>Root-level XSD schemas renamed &amp; updated &mdash; subfolders &amp; other files passed through unchanged</p>
+  </div>
+
+  <div class="config-row">
+    <div class="field">
+      <label>Current Year</label>
+      <input type="number" id="currentYear" value="2025" min="2023" max="2032"/>
+    </div>
+    <div class="field">
+      <label>Rollover Year</label>
+      <input type="number" id="nextYear" value="2026" min="2023" max="2032"/>
+    </div>
+    <button class="btn btn-primary" id="runBtn" disabled>Run</button>
+    <button class="btn btn-ghost" id="resetBtn">Reset</button>
+  </div>
+
+  <!-- Mode banner -->
+  <div id="modeBanner" style="display:none;margin-top:1rem;padding:10px 16px;border-radius:8px;font-family:var(--mono);font-size:12px;align-items:center;gap:10px"></div>
+
+  <!-- Custom attribute search panel -->
+  <div style="margin-top:1.25rem;background:var(--bg2);border:1.5px solid var(--border);border-radius:10px;padding:1rem 1.25rem">
+    <div style="margin-top:1.25rem;background:var(--bg2);border:1.5px solid var(--border);border-radius:10px;overflow:hidden">
+    <!-- Panel header -->
+    <div style="background:var(--bg3);border-bottom:1.5px solid var(--border);padding:.8rem 1.25rem;display:flex;align-items:center;gap:10px">
+      <span style="font-size:14px">&#128269;</span>
+      <span style="font-size:12px;font-weight:700;color:var(--text2);font-family:var(--mono);text-transform:uppercase;letter-spacing:.09em">Custom Attribute / Element Search</span>
+    </div>
+    <!-- Auto-scan notice -->
+    <div style="padding:.85rem 1.25rem;background:#e8f5eb;border-bottom:1.5px solid var(--border);display:flex;gap:10px;align-items:flex-start">
+      <span style="font-size:15px;flex-shrink:0">&#9989;</span>
+      <div style="font-size:12px;font-family:var(--mono);color:var(--lime);line-height:1.6">
+        <strong>Automatically scanned on every run (no setup needed):</strong><br/>
+        &bull; <code style="background:#d4edda;padding:1px 5px;border-radius:3px">ria:cRecord="YYYY"</code> &mdash; all year mappings 2023&ndash;2032 across every schema<br/>
+        &bull; <code style="background:#d4edda;padding:1px 5px;border-radius:3px">name="TaxYr"</code> with <code style="background:#d4edda;padding:1px 5px;border-radius:3px">ria:cRecord="[current year]"</code> &mdash; TaxYr audit flags
+      </div>
+    </div>
+    <!-- Custom terms -->
+    <div style="padding:.85rem 1.25rem">
+      <div style="font-size:12px;color:var(--text3);font-family:var(--mono);margin-bottom:.75rem;line-height:1.6">
+        <strong style="color:var(--text2)">Add custom search terms below</strong> to find any attribute, element, or value pattern across all schemas.<br/>
+        Each term is searched as an exact string match within element lines. Results appear in a dedicated section after running.
+      </div>
+      <div style="font-size:11px;color:var(--text3);font-family:var(--mono);background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:8px 12px;margin-bottom:.75rem;line-height:1.8">
+        <strong style="color:var(--text2)">Examples:</strong>&nbsp;
+        <code>ria:testData="X100.2.5"</code> &nbsp;&bull;&nbsp;
+        <code>name="TaxAmt"</code> &nbsp;&bull;&nbsp;
+        <code>type="USAmountType"</code> &nbsp;&bull;&nbsp;
+        <code>ria:errorCode="F1040"</code> &nbsp;&bull;&nbsp;
+        <code>minOccurs="0"</code>
+      </div>
+      <div id="searchTermsList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:.75rem"></div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input type="text" id="searchTermInput"
+          placeholder='Type attribute or element pattern and press Enter or click + Add'
+          style="flex:1;min-width:260px;background:var(--bg2);border:1.5px solid var(--border2);border-radius:6px;padding:8px 12px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none"/>
+        <button class="btn btn-ghost" id="addSearchBtn" style="white-space:nowrap;font-size:12px">+ Add Term</button>
+      </div>
+    </div>
+  </div>
+    <div style="font-size:12px;color:var(--text3);font-family:var(--mono);margin-bottom:.75rem">Search for any attribute or element pattern across all schemas. &#9989; <strong>cRecord &amp; TaxYr are scanned automatically.</strong> Add custom terms below to search for any additional attribute, element, or value pattern across all schemas.</div>
+    <div id="searchTermsList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:.75rem"></div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <input type="text" id="searchTermInput" placeholder='e.g. ria:testData="X100.2.5" or name="TaxAmt" or type="USAmountType"' style="flex:1;min-width:260px;background:var(--bg3);border:1.5px solid var(--border2);border-radius:6px;padding:8px 12px;color:var(--text);font-family:var(--mono);font-size:13px;outline:none"/>
+      <button class="btn btn-ghost" id="addSearchBtn" style="white-space:nowrap">+ Add Term</button>
+    </div>
+    <div style="margin-top:.5rem;font-size:11px;color:var(--text3);font-family:var(--mono)">Tip: exact string match inside the element line. Quotes are matched literally.</div>
+  </div>
+
+  <!-- Progress -->
+  <div id="progressWrap" style="display:none;margin-top:1rem">
+    <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+      <span id="progressLabel" style="font-family:var(--mono);font-size:12px;color:var(--text2)">Processing&hellip;</span>
+      <span id="progressPct" style="font-family:var(--mono);font-size:12px;color:var(--lime)">0%</span>
+    </div>
+    <div id="progressBar-track" style="background:var(--bg4);border-radius:20px;height:7px;overflow:hidden">
+      <div id="progressBar" style="height:100%;background:linear-gradient(90deg,var(--lime),var(--lime-mid));border-radius:20px;width:0%;transition:width .12s"></div>
+    </div>
+  </div>
+
+  <div class="status-bar" id="statusBar">
+    <div class="status-dot" id="statusDot"></div>
+    <span id="statusMsg">Processing&hellip;</span>
+  </div>
+
+  <div id="results">
+    <div class="section-head"><h2>Summary</h2></div>
+    <div class="summary-grid">
+      <div class="stat-card"><div class="label" id="lblTotal">Schemas Processed</div><div class="value val-green" id="statTotal">0</div></div>
+      <div class="stat-card"><div class="label">Files Renamed</div><div class="value val-green" id="statRenamed">0</div></div>
+      <div class="stat-card"><div class="label">Content Updated</div><div class="value val-blue" id="statUpdated">0</div></div>
+      <div class="stat-card"><div class="label">TaxYr Flags</div><div class="value val-amber" id="statFlags">0</div></div>
+      <div class="stat-card"><div class="label">cRecord Findings</div><div class="value val-purple" id="statCrecord">0</div></div>
+      <div class="stat-card"><div class="label">Custom Hits</div><div class="value" style="color:var(--teal)" id="statCustom">0</div></div>
+    </div>
+
+    <!-- Rollover map -->
+    <div id="rolloverSection">
+      <div class="section-head">
+        <h2>Root XSD Rollover Map</h2>
+        <span class="badge badge-green" id="badgeFiles">0 files</span>
+      </div>
+      <div class="info-note">Only root-level XSD schemas are renamed and content-updated. Subfolders &amp; non-XSD files are passed through to the ZIP unchanged.</div>
+      <div class="file-table-wrap">
+        <table>
+          <thead><tr>
+            <th style="width:38%">Original Filename</th>
+            <th style="width:6%;text-align:center">&rarr;</th>
+            <th style="width:38%">Rolled-Over Filename</th>
+            <th>Content Changes</th>
+          </tr></thead>
+          <tbody id="fileTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Passthrough -->
+    <div id="skippedSection">
+      <div class="section-head">
+        <h2>Passthrough Files</h2>
+        <span class="badge badge-blue">subfolder &amp; non-XSD</span>
+      </div>
+      <div class="file-table-wrap" style="max-height:220px;overflow:auto">
+        <table>
+          <thead><tr>
+            <th style="width:55%">File Path (unchanged)</th>
+            <th style="width:15%">Type</th>
+            <th>Action</th>
+          </tr></thead>
+          <tbody id="skipTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Custom search results -->
+    <div id="customSearchSection">
+      <div class="section-head">
+        <h2>Custom Attribute / Element Search Results</h2>
+        <span class="badge badge-blue" id="badgeCustom">0 hits</span>
+      <span style="font-size:11px;color:var(--teal);font-family:var(--mono);background:var(--teal-light);border:1px solid #0f7f7233;padding:2px 8px;border-radius:20px">&#128270; user-defined</span>
+      </div>
+      <div id="customSearchResults"></div>
+    </div>
+
+    <!-- cRecord -->
+    <div class="section-head">
+      <h2>All ria:cRecord Year Mappings</h2>
+      <span class="badge badge-purple" id="badgeCrecord">0 findings</span>
+      <span style="font-size:11px;color:var(--lime);font-family:var(--mono);background:var(--lime-light);border:1px solid #1e7c3a33;padding:2px 8px;border-radius:20px">&#9989; auto-scanned</span>
+    </div>
+    <div class="info-note">&#9989; <strong>Auto-scanned:</strong> Every element in root schemas where <code style="background:var(--bg3);padding:1px 5px;border-radius:3px">ria:cRecord</code> is mapped to any year 2023&ndash;2032. No setup required &mdash; this runs automatically on every execution.</div>
+    <div class="cr-table-wrap">
+      <table id="crecordTable">
+        <thead><tr>
+          <th style="width:22%">Schema File</th>
+          <th style="width:6%;text-align:center">Line</th>
+          <th style="width:14%">Element Name</th>
+          <th style="width:9%">Year</th>
+          <th style="width:9%">Status</th>
+          <th>Full Element Snippet</th>
+        </tr></thead>
+        <tbody id="crecordBody"></tbody>
+      </table>
+    </div>
+
+    <!-- TaxYr -->
+    <div class="section-head">
+      <h2>TaxYr Audit Report</h2>
+      <span class="badge badge-amber" id="badgeTaxYr">0 flags</span>
+      <span style="font-size:11px;color:var(--lime);font-family:var(--mono);background:var(--lime-light);border:1px solid #1e7c3a33;padding:2px 8px;border-radius:20px">&#9989; auto-scanned</span>
+      <span style="font-size:11px;color:var(--lime);font-family:var(--mono);background:var(--lime-light);border:1px solid #1e7c3a33;padding:2px 8px;border-radius:20px">&#9989; auto-scanned</span>
+    </div>
+    <div class="info-note" style="margin-bottom:.75rem">&#9989; <strong>Auto-scanned:</strong> Finds all <code style="background:var(--bg3);padding:1px 5px;border-radius:3px">name="TaxYr"</code> elements where <code style="background:var(--bg3);padding:1px 5px;border-radius:3px">ria:cRecord</code> matches the current year. Runs automatically on every execution.</div>
+    <div id="taxYrReport"></div>
+
+    <!-- Downloads -->
+    <div class="section-head"><h2>Download</h2></div>
+    <div class="action-row">
+      <button class="btn btn-success" id="downloadBtn">&#8595; Download Folder (.zip)</button>
+      <button class="btn btn-excel" id="downloadXlsx">&#8595; Download Full Report (.xlsx)</button>
+      <button class="btn btn-ghost" id="dlReportBtn">&#8595; Download Audit Report (.txt)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+var SCAN_YEARS=['2023','2024','2025','2026','2027','2028','2029','2030','2031','2032'];
+var BATCH = 50; // files read in parallel per batch
+
+/* ── STATE ─────────────────────────────────────────────── */
+var allFiles=[], rootXsdFiles=[], otherFiles=[];
+var processedFiles=[], passthroughFiles=[];
+var taxYrFindings=[], crecordFindings=[], customResults={};
+var searchTerms=[];
+
+/* ── DOM ────────────────────────────────────────────────── */
+function $(id){ return document.getElementById(id); }
+var dropZone=$('dropZone'), folderInput=$('folderInput');
+var runBtn=$('runBtn'), resetBtn=$('resetBtn');
+var fromYrIn=$('currentYear'), toYrIn=$('nextYear');
+var statusBar=$('statusBar'), statusDot=$('statusDot'), statusMsg=$('statusMsg');
+var resultsDiv=$('results'), modeBanner=$('modeBanner');
+var rolloverSection=$('rolloverSection');
+var progressWrap=$('progressWrap'), progressBar=$('progressBar');
+var progressLabel=$('progressLabel'), progressPct=$('progressPct');
+var searchInput=$('searchTermInput'), addSearchBtn=$('addSearchBtn');
+var searchTermsList=$('searchTermsList');
+
+/* ── YEAR INPUTS ────────────────────────────────────────── */
+fromYrIn.addEventListener('change', function(){
+  var v=parseInt(this.value,10);
+  if(!isNaN(v)) toYrIn.value=v+1;
+  refreshBanner();
+});
+toYrIn.addEventListener('change', refreshBanner);
+
+function isAuditOnly(){ return fromYrIn.value.trim()===toYrIn.value.trim(); }
+
+function refreshBanner(){
+  if(!allFiles.length) return;
+  modeBanner.style.display='flex';
+  if(isAuditOnly()){
+    modeBanner.style.cssText='display:flex;margin-top:1rem;padding:10px 16px;border-radius:8px;font-family:var(--mono);font-size:12px;align-items:center;gap:10px;background:var(--sky-light);border:1.5px solid #0066aa33;color:var(--sky)';
+    modeBanner.innerHTML='<span style="font-size:16px">&#128270;</span><span><strong>Audit-Only Mode</strong> &mdash; Both years are the same. Schemas will be scanned but NOT renamed or modified.</span>';
+    runBtn.textContent='Run Audit';
+  } else {
+    modeBanner.style.cssText='display:flex;margin-top:1rem;padding:10px 16px;border-radius:8px;font-family:var(--mono);font-size:12px;align-items:center;gap:10px;background:var(--lime-light);border:1.5px solid #1e7c3a33;color:var(--lime)';
+    modeBanner.innerHTML='<span style="font-size:16px">&#128260;</span><span><strong>Rollover Mode</strong> &mdash; Root XSD schemas will be renamed and updated from <strong>'+fromYrIn.value+'</strong> to <strong>'+toYrIn.value+'</strong>.</span>';
+    runBtn.textContent='Run Rollover';
+  }
+}
+
+/* ── SEARCH TERMS ───────────────────────────────────────── */
+function renderTerms(){
+  searchTermsList.innerHTML='';
+  searchTerms.forEach(function(t,i){
+    var d=document.createElement('div');
+    d.className='search-tag';
+    d.innerHTML='<span style="flex:1">'+esc(t)+'</span><button onclick="removeTerm('+i+')">&times;</button>';
+    searchTermsList.appendChild(d);
+  });
+}
+window.removeTerm=function(i){ searchTerms.splice(i,1); renderTerms(); };
+addSearchBtn.addEventListener('click',function(){
+  var v=searchInput.value.trim();
+  if(v&&searchTerms.indexOf(v)===-1){ searchTerms.push(v); renderTerms(); searchInput.value=''; }
+});
+searchInput.addEventListener('keydown',function(e){ if(e.key==='Enter') addSearchBtn.click(); });
+
+/* ── FILE HELPERS ───────────────────────────────────────── */
+function relPath(f){ return f.webkitRelativePath||f.name; }
+function isRoot(f){
+  var p=f.webkitRelativePath;
+  if(!p) return true;
+  return p.split('/').length===2;
+}
+function isXsd(f){ return f.name.toLowerCase().endsWith('.xsd'); }
+
+/* ── DROP / BROWSE ──────────────────────────────────────── */
+dropZone.addEventListener('dragover',function(e){e.preventDefault();dropZone.classList.add('dragover')});
+dropZone.addEventListener('dragleave',function(){dropZone.classList.remove('dragover')});
+dropZone.addEventListener('drop',function(e){e.preventDefault();dropZone.classList.remove('dragover');loadFiles(e.dataTransfer.files)});
+folderInput.addEventListener('change',function(){loadFiles(this.files)});
+
+function loadFiles(list){
+  allFiles=Array.from(list);
+  if(!allFiles.length){setStatus('error','No files found.');return;}
+  rootXsdFiles=allFiles.filter(function(f){return isRoot(f)&&isXsd(f);});
+  otherFiles  =allFiles.filter(function(f){return !isRoot(f)||!isXsd(f);});
+  dropZone.querySelector('h2').textContent=allFiles.length+' files loaded';
+  dropZone.querySelector('p').textContent=rootXsdFiles.length+' root XSD schemas | '+otherFiles.length+' other files';
+  setStatus('done','Ready: '+rootXsdFiles.length+' root XSD, '+otherFiles.length+' other files.');
+  runBtn.disabled=false;
+  refreshBanner();
+}
+
+/* ── STATUS / PROGRESS ──────────────────────────────────── */
+function setStatus(type,msg){
+  statusBar.classList.add('visible');
+  statusMsg.textContent=msg;
+  statusDot.className='status-dot'+(type==='done'?' done':type==='error'?' error':'');
+}
+function setProgress(done,total,lbl){
+  var pct=total?Math.round(done/total*100):0;
+  progressBar.style.width=pct+'%';
+  progressPct.textContent=pct+'%';
+  progressLabel.textContent=lbl||('Processing '+done+' / '+total);
+}
+
+/* ── READ HELPERS (parallel) ────────────────────────────── */
+function readText(file){
+  return new Promise(function(res,rej){
+    var r=new FileReader();
+    r.onload=function(e){res(e.target.result);};
+    r.onerror=rej;
+    r.readAsText(file);
+  });
+}
+function readBuf(file){
+  return new Promise(function(res,rej){
+    var r=new FileReader();
+    r.onload=function(e){res(e.target.result);};
+    r.onerror=rej;
+    r.readAsArrayBuffer(file);
+  });
+}
+
+// Read a batch of files in full parallel, return array of results
+function readBatch(files, readerFn){
+  return Promise.all(files.map(function(f){
+    return readerFn(f).catch(function(){ return null; });
+  }));
+}
+
+/* ── ROLLOVER ───────────────────────────────────────────── */
+function rolloverName(name,fromYr,toYr){
+  var r=name.split(fromYr).join(toYr);
+  r=r.replace(/([A-Za-z]+)(\d+)(\.xsd)$/i,function(m,p,n,e){return p+(parseInt(n,10)+1)+e;});
+  return r;
+}
+function rolloverText(text,fromYr,toYr){
+  return text.split(fromYr).join(toYr);
+}
+
+/* ── AUDIT ──────────────────────────────────────────────── */
+function auditTaxYr(text,fname,fromYr){
+  var hits=[];
+  var lines=text.split('\n');
+  for(var i=0;i<lines.length;i++){
+    var l=lines[i];
+    if(l.indexOf('name="TaxYr"')>-1&&l.indexOf('ria:cRecord="'+fromYr+'"')>-1)
+      hits.push({line:i+1,text:l.trim()});
+  }
+  return hits;
+}
+function auditCrecord(text,origFile,newFile){
+  var rows=[];
+  var lines=text.split('\n');
+  var re=/ria:cRecord="(\d{4})"/g;
+  for(var i=0;i<lines.length;i++){
+    re.lastIndex=0; var m;
+    while((m=re.exec(lines[i]))!==null){
+      if(SCAN_YEARS.indexOf(m[1])>-1){
+        var nm=/name="([^"]+)"/.exec(lines[i]);
+        rows.push({schemaFile:origFile,newSchemaFile:newFile,line:i+1,year:m[1],
+          elementName:nm?nm[1]:'\u2014',snippet:lines[i].trim()});
+      }
+    }
+  }
+  return rows;
+}
+function auditCustom(text,origFile,newFile,term){
+  if(!term) return [];
+  var rows=[];
+  var lines=text.split('\n');
+  for(var i=0;i<lines.length;i++){
+    if(lines[i].indexOf(term)>-1)
+      rows.push({schemaFile:origFile,newSchemaFile:newFile,line:i+1,snippet:lines[i].trim()});
+  }
+  return rows;
+}
+
+/* ── PROCESS ONE XSD (pure sync, called after text is read) */
+function processXsd(file,text,audit,fromYr,toYr){
+  var origRel=relPath(file);
+  var newName,newRel,newContent,didRename,didUpdate;
+
+  if(audit){
+    newName=file.name; newRel=origRel; newContent=text;
+    didRename=false; didUpdate=false;
+  } else {
+    newName=rolloverName(file.name,fromYr,toYr);
+    var parts=origRel.split('/');
+    parts[parts.length-1]=newName;
+    newRel=parts.join('/');
+    newContent=rolloverText(text,fromYr,toYr);
+    didRename=(newName!==file.name);
+    didUpdate=(newContent!==text);
+  }
+
+  // Audit scans always run on original text
+  var tyHits=auditTaxYr(text,file.name,fromYr);
+  if(tyHits.length) taxYrFindings.push({file:file.name,newFile:newName,flags:tyHits});
+  auditCrecord(text,file.name,newName).forEach(function(r){crecordFindings.push(r);});
+  searchTerms.forEach(function(term){
+    auditCustom(text,file.name,newName,term).forEach(function(r){customResults[term].push(r);});
+  });
+
+  return {origName:file.name,newName:newName,origRelPath:origRel,newRelPath:newRel,
+          newContent:newContent,didRename:didRename,didUpdate:didUpdate};
+}
+
+/* ── MAIN RUN ───────────────────────────────────────────── */
+runBtn.addEventListener('click',function(){
+  if(!allFiles.length) return;
+  var audit=isAuditOnly();
+  var fromYr=fromYrIn.value.trim(), toYr=toYrIn.value.trim();
+
+  processedFiles=[]; passthroughFiles=[];
+  taxYrFindings=[]; crecordFindings=[]; customResults={};
+  searchTerms.forEach(function(t){customResults[t]=[];});
+
+  runBtn.disabled=true;
+  resultsDiv.classList.remove('visible');
+  progressWrap.style.display='block';
+  setProgress(0,allFiles.length,'Reading files\u2026');
+  setStatus('processing',audit?'Scanning schemas\u2026':'Rolling over schemas\u2026');
+
+  var renamedCount=0, updatedCount=0;
+  var totalFiles=allFiles.length;
+  var done=0;
+
+  // Phase 1: Read ALL XSD files in parallel batches then process synchronously
+  // Phase 2: Read other files in parallel batches (binary)
+  // This is much faster than sequential FileReader calls
+
+  function runPhase1(){
+    // Split rootXsdFiles into batches and read each batch in parallel
+    var batches=[];
+    for(var i=0;i<rootXsdFiles.length;i+=BATCH)
+      batches.push(rootXsdFiles.slice(i,i+BATCH));
+
+    var batchIdx=0;
+    function nextBatch(){
+      if(batchIdx>=batches.length){ runPhase2(); return; }
+      var batch=batches[batchIdx++];
+      setProgress(done,totalFiles,'Reading XSD batch '+batchIdx+' / '+batches.length+'\u2026');
+      readBatch(batch,readText).then(function(texts){
+        // Process synchronously — very fast
+        for(var j=0;j<batch.length;j++){
+          if(texts[j]===null) continue;
+          var result=processXsd(batch[j],texts[j],audit,fromYr,toYr);
+          processedFiles.push(result);
+          if(result.didRename) renamedCount++;
+          if(result.didUpdate) updatedCount++;
+          done++;
+        }
+        setProgress(done,totalFiles,'Processed '+done+' / '+totalFiles+' schemas');
+        // Yield to browser for one frame then continue
+        requestAnimationFrame(nextBatch);
+      });
+    }
+    nextBatch();
+  }
+
+  function runPhase2(){
+    if(!otherFiles.length){ finalize(); return; }
+    var batches=[];
+    for(var i=0;i<otherFiles.length;i+=BATCH)
+      batches.push(otherFiles.slice(i,i+BATCH));
+
+    var batchIdx=0;
+    function nextBatch(){
+      if(batchIdx>=batches.length){ finalize(); return; }
+      var batch=batches[batchIdx++];
+      setProgress(done,totalFiles,'Reading other files\u2026');
+      readBatch(batch,readBuf).then(function(bufs){
+        for(var j=0;j<batch.length;j++){
+          if(bufs[j]===null) continue;
+          passthroughFiles.push({relPath:relPath(otherFiles[(batchIdx-1)*BATCH+j]),buffer:bufs[j]});
+          done++;
+        }
+        setProgress(done,totalFiles);
+        requestAnimationFrame(nextBatch);
+      });
+    }
+    nextBatch();
+  }
+
+  function finalize(){
+    progressWrap.style.display='none';
+    var totalCustom=searchTerms.reduce(function(a,t){return a+(customResults[t]||[]).length;},0);
+    var flagCount=taxYrFindings.reduce(function(a,b){return a+b.flags.length;},0);
+    var msg=audit
+      ?('Audit complete: '+processedFiles.length+' schemas \u2014 '+crecordFindings.length+' cRecord, '+flagCount+' TaxYr, '+totalCustom+' custom hits.')
+      :('Rollover complete: '+renamedCount+' renamed, '+updatedCount+' content updated, '+totalCustom+' custom hits.');
+    setStatus('done',msg);
+    renderResults(renamedCount,updatedCount,fromYr,toYr,audit);
+    resultsDiv.classList.add('visible');
+    runBtn.disabled=false;
+  }
+
+  // Small delay so browser repaints the progress bar before heavy I/O
+  setTimeout(runPhase1,30);
+});
+
+/* ── RENDER ─────────────────────────────────────────────── */
+function renderResults(rCnt,uCnt,fromYr,toYr,audit){
+  var flagCount=taxYrFindings.reduce(function(a,b){return a+b.flags.length;},0);
+  var totalCustom=searchTerms.reduce(function(a,t){return a+(customResults[t]||[]).length;},0);
+
+  $('statTotal').textContent=processedFiles.length;
+  $('lblTotal').textContent=audit?'Schemas Scanned':'Root XSD Processed';
+  $('statRenamed').textContent=audit?'\u2014':rCnt;
+  $('statUpdated').textContent=audit?'\u2014':uCnt;
+  $('statFlags').textContent=flagCount;
+  $('statCrecord').textContent=crecordFindings.length;
+  $('statCustom').textContent=totalCustom;
+  $('badgeFiles').textContent=processedFiles.length+' files';
+  $('badgeTaxYr').textContent=flagCount+' flags';
+  $('badgeCrecord').textContent=crecordFindings.length+' findings';
+  $('badgeCustom').textContent=totalCustom+' hits';
+
+  rolloverSection.style.display=audit?'none':'block';
+
+  // Rollover map - build HTML string for speed
+  var tb=$('fileTableBody'); tb.innerHTML='';
+  if(!audit){
+    var rows='';
+    processedFiles.forEach(function(f){
+      var nc=f.didRename
+        ?'<td class="filename" style="color:var(--lime)">'+esc(f.newName)+'</td>'
+        :'<td class="filename" style="color:var(--text3)">'+esc(f.newName)+' <em style="font-size:10px">(name unchanged)</em></td>';
+      var cc=f.didUpdate
+        ?'<span style="color:var(--lime);font-weight:600;font-size:11px;">&#10003; content updated</span>'
+        :'<span style="color:var(--text3);font-size:11px;">no year refs in content</span>';
+      rows+='<tr><td class="filename">'+esc(f.origName)+'</td>'
+        +'<td style="text-align:center;color:var(--lime-mid);font-weight:700">&rarr;</td>'
+        +nc+'<td>'+cc+'</td></tr>';
+    });
+    tb.innerHTML=rows;
+  }
+
+  // Passthrough
+  var sb=$('skipTableBody'); sb.innerHTML='';
+  if(!otherFiles.length){
+    sb.innerHTML='<tr><td colspan="3" style="color:var(--text3);padding:1.2rem;text-align:center">No other files.</td></tr>';
+  } else {
+    var rows2='';
+    otherFiles.forEach(function(f){
+      var rel=relPath(f), depth=rel.split('/').length-1;
+      var tag=depth>=2
+        ?'<span class="yr-pill" style="background:var(--sky-light);color:var(--sky);border:1px solid #0066aa33">subfolder</span>'
+        :'<span class="yr-pill" style="background:var(--bg3);color:var(--text3);border:1px solid var(--border)">non-XSD</span>';
+      rows2+='<tr><td class="skipped">'+esc(rel)+'</td><td>'+tag+'</td><td style="color:var(--text3);font-size:11px">unchanged</td></tr>';
+    });
+    sb.innerHTML=rows2;
+  }
+
+  // Custom search results
+  var csDiv=$('customSearchResults'); csDiv.innerHTML='';
+  if(!searchTerms.length){
+    csDiv.innerHTML='<div class="info-note" style="border-left-color:var(--teal)">'
+      +'<strong>No custom search terms were added.</strong><br/>'
+      +'To populate this section: add one or more search terms in the panel above, then run the tool again.<br/>'
+      +'<span style="color:var(--text3)">Examples: '
+      +'<code style="background:var(--bg3);padding:1px 4px;border-radius:3px">ria:testData=&quot;X100.2.5&quot;</code> &nbsp;'
+      +'<code style="background:var(--bg3);padding:1px 4px;border-radius:3px">name=&quot;TaxAmt&quot;</code> &nbsp;'
+      +'<code style="background:var(--bg3);padding:1px 4px;border-radius:3px">type=&quot;USAmountType&quot;</code>'
+      +'</span></div>';
+  } else {
+    var csHtml='';
+    searchTerms.forEach(function(term,ti){
+      var hits=customResults[term]||[];
+      // Build per-file hit count
+      var fileSummary={};
+      hits.forEach(function(h){
+        fileSummary[h.schemaFile]=(fileSummary[h.schemaFile]||0)+1;
+      });
+      var fileList=Object.keys(fileSummary);
+      var col=hits.length?'var(--teal)':'var(--text3)';
+      csHtml+='<div class="custom-result-block" style="border-left-color:'+col+';">'
+        +'<div class="custom-result-head" onclick="toggleCustom('+ti+')">'
+        +'<div class="custom-result-term" style="color:'+col+'">&#128269; '+esc(term)+'</div>'
+        +'<span class="custom-result-count">'
+          +hits.length+' hit'+(hits.length!==1?'s':'')+' &nbsp;|&nbsp; '
+          +fileList.length+' schema'+(fileList.length!==1?'s':'')
+        +'</span>'
+        +'<span class="chevron" id="cchev'+ti+'">\u25b6</span></div>'
+        +'<div class="custom-result-body" id="ctbody'+ti+'">';
+
+      if(!hits.length){
+        csHtml+='<div style="padding:12px 14px;color:var(--text3);font-family:var(--mono);font-size:12px">'
+          +'&#10007; No matches found for <strong>'+esc(term)+'</strong> across any schema.</div>';
+      } else {
+        // Schema summary pills
+        csHtml+='<div style="padding:10px 14px 8px;display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--border)">';
+        fileList.forEach(function(fname){
+          csHtml+='<span style="background:var(--teal-light);color:var(--teal);border:1px solid #0f7f7233;'
+            +'border-radius:4px;padding:2px 8px;font-family:var(--mono);font-size:11px">'
+            +esc(fname)+' <strong>('+fileSummary[fname]+')</strong></span>';
+        });
+        csHtml+='</div>';
+        // Full results table
+        csHtml+='<table class="custom-result-table">'
+          +'<thead><tr>'
+          +'<th style="width:24%">Schema File</th>'
+          +'<th style="width:6%;text-align:center">Line</th>'
+          +'<th>Full Element Line (match highlighted)</th>'
+          +'</tr></thead><tbody>';
+        hits.forEach(function(h){
+          csHtml+='<tr>'
+            +'<td style="color:var(--teal);font-weight:600">'+esc(h.schemaFile)+'</td>'
+            +'<td style="text-align:center;color:var(--text3)">'+h.line+'</td>'
+            +'<td>'+hlMatch(h.snippet,term)+'</td>'
+            +'</tr>';
+        });
+        csHtml+='</tbody></table>';
+      }
+      csHtml+='</div></div>';
+    });
+    csDiv.innerHTML=csHtml;
+  }
+
+  // cRecord table
+  var crBody=$('crecordBody'); crBody.innerHTML='';
+  var YC={'2023':['#FCE4EC','#880E4F'],'2024':['#E3F2FD','#1565C0'],'2025':['#FFF9C4','#8a6000'],
+          '2026':['#EDE7F6','#6A1B9A'],'2027':['#E8F5E9','#2E7D32'],'2028':['#DCEEFB','#1565C0'],
+          '2029':['#FFF3E0','#E65100'],'2030':['#F3E5F5','#6A1B9A'],'2031':['#E0F7FA','#006064'],'2032':['#F5F5F5','#424242']};
+  if(!crecordFindings.length){
+    crBody.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:2rem">No ria:cRecord year mappings (2023\u20132032) found.</td></tr>';
+  } else {
+    var crRows='';
+    crecordFindings.forEach(function(r){
+      var c=YC[r.year]||['#FFF','#333'];
+      var pill='<span class="yr-pill" style="background:'+c[0]+';color:'+c[1]+';border:1px solid '+c[1]+'33">'+r.year+'</span>';
+      var st=r.year===fromYr?'<span style="color:var(--gold);font-size:11px;font-weight:600;">\u26a0 review</span>':'<span style="color:var(--text3);font-size:11px">ok</span>';
+      var snip=r.snippet.length>100?r.snippet.slice(0,100)+'\u2026':r.snippet;
+      crRows+='<tr><td class="filename" style="font-size:11px">'+esc(r.schemaFile)+'</td>'
+        +'<td style="text-align:center;color:var(--text3)">'+r.line+'</td>'
+        +'<td style="color:var(--teal)">'+esc(r.elementName)+'</td>'
+        +'<td>'+pill+'</td><td>'+st+'</td>'
+        +'<td style="color:var(--text2);font-size:11px;word-break:break-all">'+esc(snip)+'</td></tr>';
+    });
+    crBody.innerHTML=crRows;
+  }
+
+  // TaxYr
+  var txDiv=$('taxYrReport');
+  if(!flagCount){
+    txDiv.innerHTML='<div class="all-clear"><span>\u2713</span><span>No TaxYr elements with <code style="background:var(--bg3);padding:1px 5px;border-radius:3px;font-size:12px">ria:cRecord="'+fromYr+'"</code> found.</span></div>';
+  } else {
+    var txHtml='';
+    taxYrFindings.forEach(function(f,i){
+      txHtml+='<div class="taxyr-card"><div class="taxyr-head" onclick="toggleCard('+i+')">'
+        +'<div class="taxyr-fname">\u26a0 '+esc(f.file)+'</div>'
+        +'<span class="taxyr-count">'+f.flags.length+' flag'+(f.flags.length!==1?'s':'')+'</span>'
+        +'<span class="chevron" id="chev'+i+'">\u25b6</span></div>'
+        +'<div class="taxyr-body" id="tbody'+i+'">';
+      f.flags.forEach(function(fl){
+        var hl=esc(fl.text)
+          .replace(/name=&quot;TaxYr&quot;/g,'<span class="hl">name="TaxYr"</span>')
+          .replace(new RegExp('ria:cRecord=&quot;'+fromYr+'&quot;','g'),'<span class="hl2">ria:cRecord="'+fromYr+'"</span>');
+        txHtml+='<div class="taxyr-item"><span style="color:var(--text3);margin-right:8px">Line '+fl.line+'</span>'+hl+'</div>';
+      });
+      txHtml+='</div></div>';
+    });
+    txDiv.innerHTML=txHtml;
+  }
+}
+
+window.toggleCard=function(i){$('tbody'+i).classList.toggle('open');$('chev'+i).classList.toggle('open');};
+window.toggleCustom=function(i){$('ctbody'+i).classList.toggle('open');$('cchev'+i).classList.toggle('open');};
+
+/* ── DOWNLOAD: ZIP (STORE = no compression, much faster) ── */
+$('downloadBtn').addEventListener('click',function(){
+  if(!processedFiles.length&&!passthroughFiles.length){alert('Run the tool first.');return;}
+  var audit=isAuditOnly();
+  var zip=new JSZip();
+  processedFiles.forEach(function(f){
+    zip.file(audit?f.origRelPath:f.newRelPath, f.newContent);
+  });
+  passthroughFiles.forEach(function(f){
+    zip.file(f.relPath, f.buffer);
+  });
+  setStatus('processing','Building ZIP\u2026');
+  // STORE (no compression) = fastest possible ZIP generation
+  zip.generateAsync({type:'blob',compression:'STORE'}).then(function(blob){
+    var label=audit?'Audit_'+fromYrIn.value.trim():'Rollover_'+toYrIn.value.trim();
+    dl(blob,'XSD_'+label+'.zip');
+    setStatus('done','ZIP ready.');
+  });
+});
+
+/* ── DOWNLOAD: XLSX ─────────────────────────────────────── */
+$('downloadXlsx').addEventListener('click',function(){
+  var fromYr=fromYrIn.value.trim(), toYr=toYrIn.value.trim(), audit=isAuditOnly();
+
+  // Guard: must have run the tool first
+  if(!processedFiles.length && !crecordFindings.length && !taxYrFindings.length){
+    alert('Please run the tool first before downloading the report.');
+    return;
+  }
+
+  try {
+    var wb = XLSX.utils.book_new();
+
+    // ── Sheet 1: Rollover Map (rollover mode only) ──
+    if(!audit && processedFiles.length){
+      var rmH=['Original Filename','Rolled-Over Filename','Name Changed?','Content Updated?','Original Path','New Path'];
+      var rmR=processedFiles.map(function(f){
+        return[f.origName,f.newName,f.didRename?'YES':'No',f.didUpdate?'YES':'No',f.origRelPath,f.newRelPath];
+      });
+      var rmS=XLSX.utils.aoa_to_sheet([rmH].concat(rmR));
+      rmS['!cols']=[{wch:35},{wch:35},{wch:13},{wch:15},{wch:45},{wch:45}];
+      xhdr(rmS,0,rmH.length,'1B5E20');
+      XLSX.utils.book_append_sheet(wb,rmS,'Rollover Map');
+    }
+
+    // ── Sheet 2: cRecord Findings ──
+    var crH=['Schema File','Output Name','Line No.','Element Name','cRecord Year','Needs Review?','Full Element Snippet'];
+    var crData = crecordFindings.length
+      ? crecordFindings.map(function(r){
+          return[r.schemaFile,r.newSchemaFile,r.line,r.elementName,r.year,r.year===fromYr?'YES - Review':'No',r.snippet];
+        })
+      : [['No ria:cRecord year mappings found in any schema','','','','','','']];
+    var crS=XLSX.utils.aoa_to_sheet([crH].concat(crData));
+    crS['!cols']=[{wch:35},{wch:35},{wch:8},{wch:22},{wch:12},{wch:14},{wch:90}];
+    xhdr(crS,0,crH.length,'1B5E20');
+    if(crecordFindings.length){
+      var fills={'2023':'FCE4EC','2024':'E3F2FD','2025':'FFF9C4','2026':'EDE7F6','2027':'E8F5E9',
+                 '2028':'DCEEFB','2029':'FFF3E0','2030':'F3E5F5','2031':'E0F7FA','2032':'F5F5F5'};
+      crData.forEach(function(r,i){
+        var R=i+1;
+        var yc=crS[XLSX.utils.encode_cell({r:R,c:4})];
+        var rc=crS[XLSX.utils.encode_cell({r:R,c:5})];
+        if(yc && fills[String(yc.v)]) yc.s={fill:{fgColor:{rgb:fills[String(yc.v)]}},font:{bold:true},alignment:{horizontal:'center'}};
+        if(rc){
+          if(rc.v==='YES - Review') rc.s={font:{bold:true,color:{rgb:'B71C1C'}},fill:{fgColor:{rgb:'FFEBEE'}},alignment:{horizontal:'center'}};
+          else rc.s={font:{color:{rgb:'1B5E20'}},fill:{fgColor:{rgb:'E8F5E9'}},alignment:{horizontal:'center'}};
+        }
+      });
+    }
+    XLSX.utils.book_append_sheet(wb,crS,'cRecord Findings');
+
+    // ── Sheet 3: Year Summary ──
+    var yrCnt={};
+    crecordFindings.forEach(function(r){yrCnt[r.year]=(yrCnt[r.year]||0)+1;});
+    var sH=['Year','Total Elements','Notes'];
+    var sR=SCAN_YEARS.map(function(yr){
+      var n=yrCnt[yr]||0, note='No elements found';
+      if(n&&yr===fromYr&&!audit) note='Source year - '+n+' element(s) need review for rollover to '+toYr;
+      else if(n&&yr===fromYr&&audit) note='Audit year - '+n+' element(s) flagged for review';
+      else if(n&&yr===toYr&&!audit) note='Target rollover year - '+n+' element(s)';
+      else if(n) note=n+' element(s) found';
+      return[yr,n,note];
+    });
+    var sS=XLSX.utils.aoa_to_sheet([sH].concat(sR));
+    sS['!cols']=[{wch:12},{wch:18},{wch:60}];
+    xhdr(sS,0,3,'1B5E20');
+    XLSX.utils.book_append_sheet(wb,sS,'Year Summary (2023-2032)');
+
+    // ── Sheet 4: Per-File Summary ──
+    var fm={};
+    crecordFindings.forEach(function(r){
+      if(!fm[r.schemaFile]) fm[r.schemaFile]={counts:{},total:0};
+      fm[r.schemaFile].counts[r.year]=(fm[r.schemaFile].counts[r.year]||0)+1;
+      fm[r.schemaFile].total++;
+    });
+    var pfH=['Schema File','Output Name','Total cRecord'].concat(SCAN_YEARS);
+    var pfData=Object.keys(fm).length
+      ? Object.keys(fm).map(function(fn){
+          var pf=processedFiles.find(function(x){return x.origName===fn;});
+          return[fn,pf?pf.newName:fn,fm[fn].total].concat(SCAN_YEARS.map(function(y){return fm[fn].counts[y]||0;}));
+        })
+      : [['No cRecord mappings found','','0'].concat(SCAN_YEARS.map(function(){return 0;}))];
+    var pfS=XLSX.utils.aoa_to_sheet([pfH].concat(pfData));
+    pfS['!cols']=[{wch:35},{wch:35},{wch:14}].concat(SCAN_YEARS.map(function(){return{wch:8};}));
+    xhdr(pfS,0,pfH.length,'1B5E20');
+    XLSX.utils.book_append_sheet(wb,pfS,'Per-File Summary');
+
+    // ── Sheet 5: TaxYr Flags ──
+    var tyH=['Schema File','Output Name','Line No.','cRecord Year','Needs Update?','Full Element Snippet'];
+    var tyR=[];
+    taxYrFindings.forEach(function(f){
+      var pf=processedFiles.find(function(x){return x.origName===f.file;});
+      f.flags.forEach(function(fl){
+        var m=/ria:cRecord="(\d{4})"/.exec(fl.text);
+        tyR.push([f.file,pf?pf.newName:f.file,fl.line,m?m[1]:fromYr,'YES',fl.text]);
+      });
+    });
+    if(!tyR.length) tyR=[['No TaxYr flags found','','','','','']];
+    var tyS=XLSX.utils.aoa_to_sheet([tyH].concat(tyR));
+    tyS['!cols']=[{wch:35},{wch:35},{wch:9},{wch:12},{wch:14},{wch:90}];
+    xhdr(tyS,0,6,'4E342E');
+    XLSX.utils.book_append_sheet(wb,tyS,'TaxYr Flags');
+
+    // ── Sheet 6+: Custom Search (one sheet per term) ──
+    searchTerms.forEach(function(term,ti){
+      var hits=customResults[term]||[];
+      var csH=['Schema File','Output Name','Line No.','Matched Term','Full Element Snippet'];
+      var csData=hits.length
+        ? hits.map(function(h){
+            var pf=processedFiles.find(function(x){return x.origName===h.schemaFile;});
+            return[h.schemaFile,pf?pf.newName:h.schemaFile,h.line,term,h.snippet];
+          })
+        : [['No matches found for this term','','','term','']];
+      var csS=XLSX.utils.aoa_to_sheet([csH].concat(csData));
+      csS['!cols']=[{wch:35},{wch:35},{wch:9},{wch:30},{wch:90}];
+      xhdr(csS,0,5,'006064');
+      var shName=('Search_'+(ti+1)+'_'+term).replace(/[\\\/\?\*\[\]:]/g,'_').slice(0,31);
+      XLSX.utils.book_append_sheet(wb,csS,shName);
+    });
+
+    // ── Sheet: Schemas Scanned (always present) ──
+    var scH=['Schema File (Original)','Schema File (Output)','Name Changed?','Content Updated?'];
+    var scData=processedFiles.length
+      ? processedFiles.map(function(f){
+          return[f.origName,f.newName,f.didRename?'YES':'No',f.didUpdate?'YES':'No'];
+        })
+      : [['No schemas processed yet','','','']];
+    var scS=XLSX.utils.aoa_to_sheet([scH].concat(scData));
+    scS['!cols']=[{wch:38},{wch:38},{wch:14},{wch:16}];
+    xhdr(scS,0,4,'1B5E20');
+    XLSX.utils.book_append_sheet(wb,scS,'Schemas Processed');
+
+    var buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+    var label=audit?'Audit_'+fromYr:'Rollover_'+fromYr+'_to_'+toYr;
+    dl(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),
+       'XSD_Full_Report_'+label+'.xlsx');
+
+  } catch(err){
+    console.error('XLSX generation error:', err);
+    alert('Error generating report: '+err.message+'\n\nPlease check the browser console for details.');
+  }
+});
+
+function xhdr(s,r,n,hex){
+  for(var c=0;c<n;c++){
+    var cell=s[XLSX.utils.encode_cell({r:r,c:c})];
+    if(cell) cell.s={font:{bold:true,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:hex}},alignment:{horizontal:'center',wrapText:true}};
+  }
+}
+
+/* ── DOWNLOAD: TXT ──────────────────────────────────────── */
+$('dlReportBtn').addEventListener('click',function(){
+  if(!processedFiles.length) return;
+  var fromYr=fromYrIn.value.trim(),toYr=toYrIn.value.trim(),audit=isAuditOnly();
+  var r='SCHEMA ROLLOVER AND AUDIT TOOL\nGenerated: '+new Date().toLocaleString()
+    +'\nMode: '+(audit?'Audit-Only | Year: '+fromYr:'Rollover | '+fromYr+' \u2192 '+toYr)
+    +'\n'+'='.repeat(60)+'\n\n';
+  if(!audit){
+    r+='ROLLOVER MAP\n'+'-'.repeat(60)+'\n';
+    processedFiles.forEach(function(f){r+='  '+f.origName.padEnd(40)+' -> '+f.newName+(f.didRename?' [RENAMED]':'')+(f.didUpdate?' [UPDATED]':'')+'\n';});
+    r+='\n';
+  }
+  r+='PASSTHROUGH\n'+'-'.repeat(60)+'\n';
+  passthroughFiles.forEach(function(f){r+='  '+f.relPath+'\n';});
+  r+='\nTAXYR AUDIT\n'+'-'.repeat(60)+'\n';
+  if(!taxYrFindings.length){r+='  No TaxYr flags.\n';}
+  else taxYrFindings.forEach(function(f){r+='FILE: '+f.file+'\n';f.flags.forEach(function(fl){r+='  L'+fl.line+': '+fl.text+'\n'});r+='\n';});
+  r+='\ncRecord FINDINGS\n'+'-'.repeat(60)+'\n';
+  crecordFindings.forEach(function(f){r+='  '+f.schemaFile.padEnd(35)+' L'+(f.line+'').padEnd(6)+' '+f.year+'  '+f.elementName+'\n';});
+  if(searchTerms.length){
+    r+='\nCUSTOM SEARCH\n'+'-'.repeat(60)+'\n';
+    searchTerms.forEach(function(t){
+      var hits=customResults[t]||[];
+      r+='TERM: '+t+' ('+hits.length+' hits)\n';
+      hits.forEach(function(h){r+='  '+h.schemaFile.padEnd(35)+' L'+(h.line+'').padEnd(6)+h.snippet+'\n';});
+      r+='\n';
+    });
+  }
+  dl(new Blob([r],{type:'text/plain'}),'XSD_Audit_'+fromYr+'.txt');
+});
+
+/* ── RESET ──────────────────────────────────────────────── */
+resetBtn.addEventListener('click',function(){
+  allFiles=[]; rootXsdFiles=[]; otherFiles=[]; processedFiles=[]; passthroughFiles=[];
+  taxYrFindings=[]; crecordFindings=[]; customResults={};
+  folderInput.value=''; runBtn.disabled=true;
+  statusBar.classList.remove('visible'); resultsDiv.classList.remove('visible');
+  modeBanner.style.display='none'; progressWrap.style.display='none';
+  dropZone.querySelector('h2').textContent='Drop your XSD folder here';
+  dropZone.querySelector('p').textContent='Root-level XSD schemas renamed & updated \u2014 subfolders & other files passed through unchanged';
+  runBtn.textContent='Run';
+});
+
+/* ── UTILS ──────────────────────────────────────────────── */
+function dl(blob,name){
+  var url=URL.createObjectURL(blob);
+  var a=document.createElement('a');
+  a.href=url; a.download=name;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function(){URL.revokeObjectURL(url);},3000);
+}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function hlMatch(line,term){return esc(line).split(esc(term)).join('<span class="hl-match">'+esc(term)+'</span>');}
+
+})();
+</script>
+</body>
+</html>
